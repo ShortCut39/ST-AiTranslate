@@ -1,0 +1,110 @@
+<div id="ai_translate_settings" class="ai_translate_settings">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b data-i18n="AI Chat Translation">AI Chat Translation</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <label class="checkbox_label" for="ai_translate_enabled">
+                <input id="ai_translate_enabled" type="checkbox">
+                <span data-i18n="Enable AI translation">Enable AI translation</span>
+            </label>
+
+            <label for="ai_translate_backend" data-i18n="Translation backend">Translation backend</label>
+            <select id="ai_translate_backend" class="text_pole">
+                <option value="st" data-i18n="Current SillyTavern API (connected model)">Current SillyTavern API (connected model)</option>
+                <option value="custom" data-i18n="Custom OpenAI-compatible endpoint">Custom OpenAI-compatible endpoint</option>
+            </select>
+
+            <div id="ai_translate_custom_settings" class="ai_translate_custom_settings">
+                <label for="ai_translate_custom_url" data-i18n="Endpoint URL">Endpoint URL</label>
+                <input id="ai_translate_custom_url" class="text_pole" type="text" placeholder="https://api.openai.com/v1">
+                <label for="ai_translate_custom_model" data-i18n="Model name">Model name</label>
+                <input id="ai_translate_custom_model" class="text_pole" type="text" placeholder="gpt-4o-mini">
+                <div class="flex-container flexGap5 marginBot10 flexWrap">
+                    <div id="ai_translate_key_button" class="menu_button menu_button_icon manage-api-keys" data-key="api_key_custom">
+                        <i class="fa-solid fa-key"></i>
+                        <span data-i18n="API Key">API Key</span>
+                    </div>
+                    <div id="ai_translate_test_button" class="menu_button menu_button_icon">
+                        <i class="fa-solid fa-plug"></i>
+                        <span data-i18n="Test connection">Test connection</span>
+                    </div>
+                </div>
+                <small class="ai_translate_hint" data-i18n="Uses the 'Custom (OpenAI-compatible)' API key from the key manager. Requests are proxied through the SillyTavern server.">Uses the 'Custom (OpenAI-compatible)' API key from the key manager. Requests are proxied through the SillyTavern server.</small>
+            </div>
+
+            <label for="ai_translate_auto_mode" data-i18n="Auto-mode">Auto-mode</label>
+            <select id="ai_translate_auto_mode" class="text_pole">
+                <option value="none" data-i18n="None">None</option>
+                <option value="responses" data-i18n="Translate character messages">Translate character messages</option>
+                <option value="inputs" data-i18n="Translate my messages">Translate my messages</option>
+                <option value="both" data-i18n="Both">Both</option>
+            </select>
+
+            <label for="ai_translate_target_language" data-i18n="My language (character messages are translated into this)">My language (character messages are translated into this)</label>
+            <input id="ai_translate_target_language" class="text_pole" type="text" placeholder="German">
+            <small class="ai_translate_hint" data-i18n="Free text — add style hints, e.g. 'German, informal du-form'">Free text — add style hints, e.g. "German, informal du-form"</small>
+
+            <label for="ai_translate_internal_language" data-i18n="Chat language (my messages are translated into this before sending)">Chat language (my messages are translated into this before sending)</label>
+            <input id="ai_translate_internal_language" class="text_pole" type="text" placeholder="English">
+
+            <label for="ai_translate_display_mode" data-i18n="Show translation of character messages">Show translation of character messages</label>
+            <select id="ai_translate_display_mode" class="text_pole">
+                <option value="below" data-i18n="Below the original">Below the original</option>
+                <option value="replace" data-i18n="Replace original (message button restores it)">Replace original (message button restores it)</option>
+            </select>
+
+            <div class="range-block">
+                <div class="range-block-title justifyLeft" data-i18n="Context messages">Context messages</div>
+                <div class="toggle-description justifyLeft" data-i18n="Previous chat lines sent along for accuracy (0 = off)">Previous chat lines sent along for accuracy (0 = off)</div>
+                <div class="range-block-range-and-counter alignitemscenter flex-container marginBot5 flexFlowColumn flexBasis48p flexGrow flexShrink gap0">
+                    <input class="neo-range-slider" type="range" id="ai_translate_context_messages" min="0" max="20" step="1">
+                    <div class="wide100p">
+                        <input class="neo-range-input" type="number" min="0" max="20" step="1" id="ai_translate_context_messages_value">
+                    </div>
+                </div>
+            </div>
+
+            <div class="range-block">
+                <div class="range-block-title justifyLeft" data-i18n="Temperature (custom endpoint only)">Temperature (custom endpoint only)</div>
+                <div class="range-block-range-and-counter alignitemscenter flex-container marginBot5 flexFlowColumn flexBasis48p flexGrow flexShrink gap0">
+                    <input class="neo-range-slider" type="range" id="ai_translate_temperature" min="0" max="2" step="0.05">
+                    <div class="wide100p">
+                        <input class="neo-range-input" type="number" min="0" max="2" step="0.05" id="ai_translate_temperature_value">
+                    </div>
+                </div>
+            </div>
+
+            <label for="ai_translate_max_tokens" data-i18n="Max response tokens">Max response tokens</label>
+            <input id="ai_translate_max_tokens" class="text_pole" type="number" min="64" max="16384" step="64">
+
+            <label class="checkbox_label" for="ai_translate_reasoning">
+                <input id="ai_translate_reasoning" type="checkbox">
+                <span data-i18n="Also translate reasoning / thoughts">Also translate reasoning / thoughts</span>
+            </label>
+
+            <label for="ai_translate_prompt" data-i18n="System prompt">System prompt</label>
+            <textarea id="ai_translate_prompt" class="textarea_compact" rows="8"></textarea>
+            <div class="flex-container flexGap5 marginBot10">
+                <div id="ai_translate_prompt_reset" class="menu_button menu_button_icon">
+                    <i class="fa-solid fa-undo"></i>
+                    <span data-i18n="Reset to default">Reset to default</span>
+                </div>
+            </div>
+
+            <div class="flex-container flexGap5 marginBot10 flexWrap">
+                <div id="ai_translate_chat" class="menu_button menu_button_icon">
+                    <i class="fa-solid fa-language"></i>
+                    <span data-i18n="Translate whole chat">Translate whole chat</span>
+                </div>
+                <div id="ai_translate_clear" class="menu_button menu_button_icon">
+                    <i class="fa-solid fa-trash-can"></i>
+                    <span data-i18n="Clear translations">Clear translations</span>
+                </div>
+            </div>
+
+            <small class="ai_translate_hint" data-i18n="Translations are cached inside the chat. Click the robot button on a message to translate or remove it; Shift+click forces a re-translation.">Translations are cached inside the chat. Click the robot button on a message to translate or remove it; Shift+click forces a re-translation.</small>
+        </div>
+    </div>
+</div>

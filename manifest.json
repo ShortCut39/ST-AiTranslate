@@ -1,0 +1,16 @@
+{
+    "display_name": "AI Chat Translation",
+    "loading_order": 10,
+    "js": "index.js",
+    "css": "style.css",
+    "author": "Nils (built with Hermes Agent)",
+    "version": "1.0.0",
+    "auto_update": false,
+    "minimum_client_version": "1.13.0",
+    "i18n": {
+        "de-de": "i18n/de-de.json"
+    },
+    "hooks": {
+        "activate": "init"
+    }
+}
