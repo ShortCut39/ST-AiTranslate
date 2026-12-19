@@ -33,7 +33,7 @@ import { SECRET_KEYS, secret_state } from '../../../secrets.js';
 import { SlashCommand } from '../../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../../slash-commands/SlashCommandArgument.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
-import { chat_completion_sources } from '../../../openai.js';
+import { chat_completion_sources, getChatCompletionModel } from '../../../openai.js';
 
 const MODULE = 'ai_translate';
 const EXT_PATH = 'third-party/ai-translate';
@@ -172,6 +172,81 @@ function resolveSourceConfig() {
     const url = (fromProfile.url || String(settings.source_url ?? '')).trim().replace(/\/+$/, '');
     const label = translate(SOURCE_LABELS[source] ?? source);
     return { profile, source, model, url, label: `${label}${model ? ` · ${model}` : ''}` };
+}
+
+/** Sources whose SillyTavern model `<select>` id does not follow the `model_<source>_select` pattern. */
+const SOURCE_SELECT_IDS = { [SOURCE.MAKERSUITE]: 'google' };
+
+/** Request fields that SillyTavern's server evaluates per source (endpoint variants, account ids, reasoning, …). */
+const PASSTHROUGH_FIELDS = [
+    'zai_endpoint',
+    'siliconflow_endpoint',
+    'workers_ai_account_id',
+    'custom_include_headers',
+    'include_reasoning',
+    'reasoning_effort',
+    'allow_fallbacks',
+    'use_fallback',
+];
+
+/**
+ * Model list that SillyTavern ships as a static `<select>` for a source (Z.AI, DeepSeek, xAI, Groq, …).
+ * These sources have no `/status` branch on the server, so the list can only come from here.
+ * @param {string} source Chat completion source
+ * @returns {string[]} Model ids
+ */
+function getStaticModelOptions(source) {
+    if (!source) {
+        return [];
+    }
+    const id = SOURCE_SELECT_IDS[source] ?? source;
+    return $(`#model_${id}_select option`).map((_, option) => String(option.value).trim()).filter(Boolean).get();
+}
+
+/** The model SillyTavern has currently saved for the given source (SillyTavern keeps one model field per source). */
+function getSTModelForSource(source) {
+    const cc = getContext()?.chatCompletionSettings;
+    if (!cc || !source) {
+        return '';
+    }
+    try {
+        return String(getChatCompletionModel({ ...cc, chat_completion_source: source }) ?? '').trim();
+    } catch {
+        return '';
+    }
+}
+
+/** Copies the per-source request fields from the user's current SillyTavern chat completion settings. */
+function sourcePassthrough() {
+    const cc = getContext()?.chatCompletionSettings ?? {};
+    const out = {};
+    for (const field of PASSTHROUGH_FIELDS) {
+        const value = cc[field];
+        if (value !== undefined && value !== null && value !== '') {
+            out[field] = value;
+        }
+    }
+    return out;
+}
+
+let lastAutoFetchedSource = null;
+
+function fillModelDatalist(ids) {
+    $('#ai_translate_source_models').html(ids.map((id) => `<option value="${String(id).replace(/"/g, '&quot;')}"></option>`).join(''));
+}
+
+/** Offers models right after a source is chosen: static list from SillyTavern, else a (silent) fetch when a key is saved. */
+function offerModels(source) {
+    const staticOptions = getStaticModelOptions(source);
+    if (staticOptions.length) {
+        fillModelDatalist(staticOptions);
+        lastAutoFetchedSource = source;
+        return;
+    }
+    if (source && source !== SOURCE.CUSTOM && lastAutoFetchedSource !== source) {
+        lastAutoFetchedSource = source;
+        fetchSourceModels({ silent: true });
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -414,6 +489,7 @@ async function callConfiguredSource(systemPrompt, userPrompt) {
         messages: proxyMessages(systemPrompt, userPrompt),
         max_tokens: maxTokens(),
         temperature: Number(settings.temperature) || 0.3,
+        ...sourcePassthrough(),
     };
     if (source === SOURCE.CUSTOM) {
         body.custom_url = url;
@@ -1181,6 +1257,7 @@ function syncSourceInputs() {
     $('#ai_translate_source, #ai_translate_source_model, #ai_translate_source_url').prop('disabled', hasProfile)
         .toggleClass('ai_translate_disabled', hasProfile);
     $('#ai_translate_source_url_block').toggle(cfg.source === SOURCE.CUSTOM);
+    offerModels(cfg.source);
     updateSourceKeyUi();
 }
 
@@ -1205,37 +1282,68 @@ function updateSourceKeyUi() {
     }
 }
 
-/** Loads the model list of the selected source from the provider via SillyTavern's server. */
-async function fetchSourceModels() {
+/**
+ * Loads the model list of the selected source. Dynamic lists come from the provider via SillyTavern's
+ * server; sources without a `/status` route (Z.AI, DeepSeek, xAI, …) fall back to SillyTavern's static list.
+ * @param {{silent?: boolean}} options `silent` suppresses toasts (automatic fetch after a source change)
+ * @returns {Promise<string[]>} Model ids
+ */
+async function fetchSourceModels({ silent = false } = {}) {
     const { source, url } = resolveSourceConfig();
     if (!source) {
-        toastr.warning(translate('No chat completion source selected'), 'AI Translate');
-        return;
+        if (!silent) {
+            toastr.warning(translate('No chat completion source selected'), 'AI Translate');
+        }
+        return [];
     }
-    const toast = toastr.info(translate('Loading model list…'), 'AI Translate', { timeOut: 0 });
+
+    const toast = silent ? null : toastr.info(translate('Loading model list…'), 'AI Translate', { timeOut: 0 });
+    let ids = [];
+    let fromStaticList = false;
+
     try {
-        const body = { chat_completion_source: source };
+        const body = { chat_completion_source: source, ...sourcePassthrough() };
         if (source === SOURCE.CUSTOM) {
             body.custom_url = url;
         }
-        const response = await fetch('/api/backends/chat-completions/status', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(body),
-        });
-        const json = await response.json().catch(() => null);
-        const list = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
-        const ids = list.map((m) => String(m?.id ?? m?.name ?? '')).filter(Boolean);
-        if (!response.ok || json?.error || ids.length === 0) {
-            throw new Error(json?.error?.message || response.statusText || 'empty');
+        try {
+            const response = await fetch('/api/backends/chat-completions/status', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify(body),
+            });
+            const json = await response.json().catch(() => null);
+            const list = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+            ids = list.map((m) => String(m?.id ?? m?.name ?? '')).filter(Boolean);
+            if (!response.ok || json?.error || ids.length === 0) {
+                throw new Error(json?.error?.message || response.statusText || 'empty');
+            }
+        } catch (error) {
+            ids = getStaticModelOptions(source);
+            fromStaticList = ids.length > 0;
+            if (!fromStaticList) {
+                throw error;
+            }
         }
-        $('#ai_translate_source_models').html(ids.map((id) => `<option value="${id.replace(/"/g, '&quot;')}"></option>`).join(''));
-        toastr.clear(toast);
-        toastr.success(`${ids.length} ${translate('models')}`, translate(SOURCE_LABELS[source] ?? source));
+
+        fillModelDatalist(ids);
+        if (toast) {
+            toastr.clear(toast);
+        }
+        if (!silent) {
+            const origin = fromStaticList ? ` (${translate('static list')})` : '';
+            toastr.success(`${ids.length} ${translate('models')}${origin}`, translate(SOURCE_LABELS[source] ?? source));
+        }
+        return ids;
     } catch (error) {
         console.warn(LOG_PREFIX, 'Could not load model list', error);
-        toastr.clear(toast);
-        toastr.warning(translate('Could not load the model list – enter the model name manually'), 'AI Translate');
+        if (toast) {
+            toastr.clear(toast);
+        }
+        if (!silent) {
+            toastr.warning(translate('Could not load the model list – enter the model name manually'), 'AI Translate');
+        }
+        return [];
     }
 }
 
@@ -1320,6 +1428,11 @@ function wireSettingsUi() {
     $('#ai_translate_source').on('change', function () {
         settings.source = this.value;
         settings.source_profile_id = '';
+        // Default to what SillyTavern has saved for this source (model + custom URL).
+        settings.source_model = getSTModelForSource(settings.source);
+        settings.source_url = settings.source === SOURCE.CUSTOM
+            ? String(getContext()?.chatCompletionSettings?.custom_url ?? '').trim()
+            : '';
         saveSettingsDebounced();
         populateProfileSelect();
         syncSourceInputs();
@@ -1332,7 +1445,7 @@ function wireSettingsUi() {
         settings.source_url = this.value;
         saveSettingsDebounced();
     });
-    $('#ai_translate_source_models_refresh').on('click', fetchSourceModels);
+    $('#ai_translate_source_models_refresh').on('click', () => fetchSourceModels());
     $('#ai_translate_custom_url').on('input', function () {
         settings.custom_url = this.value;
         saveSettingsDebounced();

@@ -69,5 +69,6 @@
     "This chat completion source is not supported for translations": "Diese Chat-Completion-Quelle wird für Übersetzungen nicht unterstützt",
     "No API key saved in SillyTavern for this source — use the key button": "Kein API-Schlüssel für diese Quelle in SillyTavern gespeichert — nutze den Schlüssel-Button",
     "The endpoint returned an empty response": "Der Endpunkt hat eine leere Antwort zurückgegeben",
-    "Custom (OpenAI-compatible)": "Eigener (OpenAI-kompatibler)"
+    "Custom (OpenAI-compatible)": "Eigener (OpenAI-kompatibler)",
+    "static list": "statische Liste"
 }
