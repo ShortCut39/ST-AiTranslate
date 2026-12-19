@@ -86,3 +86,21 @@ Requires SillyTavern ≥ 1.13.
   in auto-mode (or clears the stale translation).
 - Text-completion backends (KoboldAI & co.) receive the request in your current instruct format; chat
   completion backends receive it as a system + user message.
+
+### Live model lists (optional server plugin)
+
+SillyTavern only ships a **static** model list for some sources (Z.AI, DeepSeek, xAI, …) and its server has no
+`/status` route for them, so a UI extension cannot fetch their live model list – the API key is (by design) not
+readable in the browser. The optional server plugin closes this gap:
+
+```text
+SillyTavern/plugins/ai-translate-models/   ← copy the folder server-plugin/ai-translate-models from this repo
+```
+
+then set `enableServerPlugins: true` in `config.yaml` and restart SillyTavern. The plugin adds
+`POST /api/plugins/ai-translate-models/models`, which fetches `…/models` on the server with the key stored for
+the source (Z.AI, common or coding endpoint) and returns bare model ids – nothing is exposed. With the plugin
+active, the model field of the configured-endpoint backend is filled **live from Z.AI** automatically (and the ⟳
+button reports "live from provider"); without it you get SillyTavern's static list plus the hint to install the
+plugin, and you can always type any model id manually. Server plugins run code on the server – enable them only
+for plugins you trust.

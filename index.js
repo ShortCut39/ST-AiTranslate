@@ -29,7 +29,7 @@ import { extension_settings, getContext, renderExtensionTemplateAsync } from '..
 import { translate } from '../../../i18n.js';
 import { POPUP_TYPE, callGenericPopup } from '../../../popup.js';
 import { updateReasoningUI } from '../../../reasoning.js';
-import { SECRET_KEYS, secret_state } from '../../../secrets.js';
+import { SECRET_KEYS, findSecret, secret_state } from '../../../secrets.js';
 import { SlashCommand } from '../../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../../slash-commands/SlashCommandArgument.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
@@ -235,18 +235,104 @@ function fillModelDatalist(ids) {
     $('#ai_translate_source_models').html(ids.map((id) => `<option value="${String(id).replace(/"/g, '&quot;')}"></option>`).join(''));
 }
 
-/** Offers models right after a source is chosen: static list from SillyTavern, else a (silent) fetch when a key is saved. */
+/** Offers models right after a source is chosen: static list from SillyTavern immediately, then a silent live fetch when possible. */
 function offerModels(source) {
+    if (!source) {
+        return;
+    }
     const staticOptions = getStaticModelOptions(source);
     if (staticOptions.length) {
         fillModelDatalist(staticOptions);
-        lastAutoFetchedSource = source;
-        return;
     }
-    if (source && source !== SOURCE.CUSTOM && lastAutoFetchedSource !== source) {
+    // Static-only sources get a live attempt too (plugin / direct); dynamic ones need a saved key; custom needs a URL first.
+    const wantsLive = staticOptions.length
+        ? LIVE_LIST_PLUGIN_SOURCES.has(source)
+        : (source !== SOURCE.CUSTOM && Boolean(secret_state[SOURCE_KEYS[source]]));
+    if (wantsLive && lastAutoFetchedSource !== source) {
         lastAutoFetchedSource = source;
         fetchSourceModels({ silent: true });
     }
+}
+
+/**
+ * Sources whose provider has a /models endpoint but no /status route on SillyTavern's server
+ * (SillyTavern only ships a static list for them). The live list comes from the optional
+ * server plugin `ai-translate-models` (or, if keys are readable, directly from the provider).
+ */
+const LIVE_LIST_PLUGIN_SOURCES = new Set([SOURCE.ZAI]);
+
+const MODEL_LIST_PLUGIN_URL = '/api/plugins/ai-translate-models/models';
+
+/** Direct provider /models base URLs (browser-side; only usable when SillyTavern exposes the key via findSecret). */
+const DIRECT_MODEL_ENDPOINTS = {
+    [SOURCE.ZAI]: (cc) => (cc.zai_endpoint === 'coding' ? 'https://api.z.ai/api/coding/paas/v4' : 'https://api.z.ai/api/paas/v4'),
+};
+
+function parseModelIds(json) {
+    const list = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+    return list.map((m) => (typeof m === 'string' ? m : String(m?.id ?? m?.name ?? ''))).filter(Boolean);
+}
+
+/** Live list via SillyTavern's /status route (works for sources with a server branch). */
+async function fetchModelsViaStatus(source, url) {
+    const body = { chat_completion_source: source, ...sourcePassthrough() };
+    if (source === SOURCE.CUSTOM) {
+        body.custom_url = url;
+    }
+    const response = await fetch('/api/backends/chat-completions/status', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify(body),
+    });
+    const json = await response.json().catch(() => null);
+    const ids = parseModelIds(json);
+    if (!response.ok || json?.error || ids.length === 0) {
+        throw new Error(json?.error?.message || response.statusText || 'empty');
+    }
+    return ids;
+}
+
+/** Live list via the optional server plugin (uses the stored key server-side). */
+async function fetchModelsViaPlugin(source) {
+    const response = await fetch(MODEL_LIST_PLUGIN_URL, {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ chat_completion_source: source, ...sourcePassthrough() }),
+    });
+    if (response.status === 404) {
+        const error = new Error('plugin not installed');
+        error.pluginMissing = true;
+        throw error;
+    }
+    const json = await response.json().catch(() => null);
+    const ids = parseModelIds(json);
+    if (!response.ok || json?.error || ids.length === 0) {
+        throw new Error(json?.error || response.statusText || 'empty');
+    }
+    return ids;
+}
+
+/** Live list directly from the provider; only possible when SillyTavern lets the client read the key. */
+async function fetchModelsDirect(source) {
+    const cc = getContext()?.chatCompletionSettings ?? {};
+    const baseUrl = DIRECT_MODEL_ENDPOINTS[source]?.(cc);
+    const secretKey = SOURCE_KEYS[source];
+    if (!baseUrl || !secretKey) {
+        throw new Error('no direct model endpoint for this source');
+    }
+    const apiKey = await findSecret(secretKey);
+    if (!apiKey) {
+        throw new Error('API key not readable by the client (allowKeysExposure is off)');
+    }
+    const response = await fetch(`${baseUrl}/models`, {
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+    });
+    const json = await response.json().catch(() => null);
+    const ids = parseModelIds(json);
+    if (!response.ok || ids.length === 0) {
+        throw new Error(json?.error?.message || response.statusText || 'empty');
+    }
+    return ids;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1283,10 +1369,11 @@ function updateSourceKeyUi() {
 }
 
 /**
- * Loads the model list of the selected source. Dynamic lists come from the provider via SillyTavern's
- * server; sources without a `/status` route (Z.AI, DeepSeek, xAI, …) fall back to SillyTavern's static list.
+ * Loads the model list of the selected source. Order: SillyTavern's /status route (dynamic
+ * sources) → server plugin → direct provider call (only if the key is readable) → SillyTavern's
+ * static list. Returns the ids and where they came from.
  * @param {{silent?: boolean}} options `silent` suppresses toasts (automatic fetch after a source change)
- * @returns {Promise<string[]>} Model ids
+ * @returns {Promise<{ids: string[], origin: 'live'|'static'|'none', pluginMissing?: boolean}>}
  */
 async function fetchSourceModels({ silent = false } = {}) {
     const { source, url } = resolveSourceConfig();
@@ -1294,57 +1381,71 @@ async function fetchSourceModels({ silent = false } = {}) {
         if (!silent) {
             toastr.warning(translate('No chat completion source selected'), 'AI Translate');
         }
-        return [];
+        return { ids: [], origin: 'none' };
     }
 
     const toast = silent ? null : toastr.info(translate('Loading model list…'), 'AI Translate', { timeOut: 0 });
     let ids = [];
-    let fromStaticList = false;
+    let origin = 'none';
+    let pluginMissing = false;
+    /** @type {Error[]} */
+    const errors = [];
 
-    try {
-        const body = { chat_completion_source: source, ...sourcePassthrough() };
-        if (source === SOURCE.CUSTOM) {
-            body.custom_url = url;
-        }
+    const attempts = LIVE_LIST_PLUGIN_SOURCES.has(source)
+        ? [fetchModelsViaPlugin, fetchModelsDirect]
+        : [() => fetchModelsViaStatus(source, url)];
+
+    for (const attempt of attempts) {
         try {
-            const response = await fetch('/api/backends/chat-completions/status', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify(body),
-            });
-            const json = await response.json().catch(() => null);
-            const list = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
-            ids = list.map((m) => String(m?.id ?? m?.name ?? '')).filter(Boolean);
-            if (!response.ok || json?.error || ids.length === 0) {
-                throw new Error(json?.error?.message || response.statusText || 'empty');
-            }
+            ids = await attempt(source);
+            origin = 'live';
+            break;
         } catch (error) {
-            ids = getStaticModelOptions(source);
-            fromStaticList = ids.length > 0;
-            if (!fromStaticList) {
-                throw error;
+            if (error?.pluginMissing) {
+                pluginMissing = true;
             }
+            errors.push(error);
         }
+    }
 
+    if (!ids.length) {
+        ids = getStaticModelOptions(source);
+        origin = ids.length ? 'static' : 'none';
+    }
+
+    if (ids.length) {
         fillModelDatalist(ids);
-        if (toast) {
-            toastr.clear(toast);
-        }
-        if (!silent) {
-            const origin = fromStaticList ? ` (${translate('static list')})` : '';
-            toastr.success(`${ids.length} ${translate('models')}${origin}`, translate(SOURCE_LABELS[source] ?? source));
-        }
-        return ids;
-    } catch (error) {
-        console.warn(LOG_PREFIX, 'Could not load model list', error);
-        if (toast) {
-            toastr.clear(toast);
-        }
-        if (!silent) {
+    }
+    if (toast) {
+        toastr.clear(toast);
+    }
+
+    const title = translate(SOURCE_LABELS[source] ?? source);
+    if (!silent) {
+        if (origin === 'live') {
+            toastr.success(`${ids.length} ${translate('models')} (${translate('live from provider')})`, title);
+        } else if (origin === 'static') {
+            toastr.info(`${ids.length} ${translate('models')} (${translate('static list')})`, title);
+            if (pluginMissing) {
+                toastr.info(translate('For the live model list: install the server plugin "ai-translate-models" (see README)'), title, { timeOut: 10000 });
+            } else if (errors.some((e) => /no api key/i.test(String(e?.message)))) {
+                toastr.warning(translate('No API key saved in SillyTavern for this source — use the key button'), title);
+            } else {
+                // The most informative failure is the first one that is not a mere "path unavailable" error.
+                const meaningful = errors.find((e) => !/not readable by the client|no direct model endpoint/i.test(String(e?.message)));
+                if (meaningful) {
+                    toastr.warning(String(meaningful.message).slice(0, 160), title);
+                }
+            }
+        } else {
             toastr.warning(translate('Could not load the model list – enter the model name manually'), 'AI Translate');
         }
-        return [];
     }
+    if (origin === 'none') {
+        console.warn(LOG_PREFIX, 'Could not load model list', errors);
+    }
+
+    return { ids, origin, pluginMissing };
 }
 
 function updateVisibility() {

@@ -70,5 +70,7 @@
     "No API key saved in SillyTavern for this source — use the key button": "Kein API-Schlüssel für diese Quelle in SillyTavern gespeichert — nutze den Schlüssel-Button",
     "The endpoint returned an empty response": "Der Endpunkt hat eine leere Antwort zurückgegeben",
     "Custom (OpenAI-compatible)": "Eigener (OpenAI-kompatibler)",
-    "static list": "statische Liste"
+    "static list": "statische Liste",
+    "live from provider": "live vom Anbieter",
+    "For the live model list: install the server plugin \"ai-translate-models\" (see README)": "Für die Live-Modellliste: Server-Plugin „ai-translate-models“ installieren (siehe README)"
 }

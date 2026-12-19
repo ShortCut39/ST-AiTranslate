@@ -1,0 +1,7 @@
+{
+    "name": "sillytavern-plugin-ai-translate-models",
+    "version": "1.0.0",
+    "description": "Live model lists (Z.AI) for the AI Chat Translation extension, using the API keys stored in SillyTavern without exposing them.",
+    "type": "module",
+    "main": "index.mjs"
+}
