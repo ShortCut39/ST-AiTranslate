@@ -29,7 +29,18 @@ Unlike Google/DeepL, the model sees the preceding chat lines, so it gets pronoun
 
 ## Installation
 
-Copy this folder into SillyTavern's extension directory:
+**From GitHub** (the repository is private – use a GitHub account with access):
+
+```bash
+cd SillyTavern/public/scripts/extensions/third-party
+git clone https://github.com/ShortCut39/ST-AiTranslate.git ai-translate
+```
+
+Or in SillyTavern: *Extensions* panel → `Install extension` → paste
+`https://github.com/ShortCut39/ST-AiTranslate.git` (for a private repo embed a token:
+`https://<token>@github.com/ShortCut39/ST-AiTranslate.git`).
+
+**Manual:** copy this folder into SillyTavern's extension directory:
 
 ```text
 SillyTavern/public/scripts/extensions/third-party/ai-translate/

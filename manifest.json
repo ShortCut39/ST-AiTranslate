@@ -5,6 +5,7 @@
     "css": "style.css",
     "author": "Nils (built with Hermes Agent)",
     "version": "1.0.0",
+    "homePage": "https://github.com/ShortCut39/ST-AiTranslate",
     "auto_update": false,
     "minimum_client_version": "1.13.0",
     "i18n": {
