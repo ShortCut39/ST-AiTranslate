@@ -33,6 +33,7 @@ import { SECRET_KEYS, secret_state } from '../../../secrets.js';
 import { SlashCommand } from '../../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../../slash-commands/SlashCommandArgument.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
+import { chat_completion_sources } from '../../../openai.js';
 
 const MODULE = 'ai_translate';
 const EXT_PATH = 'third-party/ai-translate';
@@ -40,7 +41,7 @@ const LOG_PREFIX = '[AI Translate]';
 const CONTEXT_MAX_CHARS = 600;
 
 const AUTO_MODE = Object.freeze({ NONE: 'none', RESPONSES: 'responses', INPUTS: 'inputs', BOTH: 'both' });
-const BACKEND = Object.freeze({ ST: 'st', CUSTOM: 'custom' });
+const BACKEND = Object.freeze({ ST: 'st', CUSTOM: 'custom', SOURCE: 'source' });
 const DISPLAY_MODE = Object.freeze({ BELOW: 'below', REPLACE: 'replace' });
 
 const defaultSettings = Object.freeze({
@@ -48,6 +49,10 @@ const defaultSettings = Object.freeze({
     backend: BACKEND.ST,
     custom_url: '',
     custom_model: '',
+    source_profile_id: '',
+    source: '',
+    source_model: '',
+    source_url: '',
     target_language: 'German',
     internal_language: 'English',
     auto_mode: AUTO_MODE.RESPONSES,
@@ -70,6 +75,104 @@ Rules:
 - Keep proper names, places and invented or fantasy terms untranslated unless the text itself already uses a translated form.
 - The chat excerpt in [CONTEXT] ... [/CONTEXT] is for reference only. Use it to resolve pronouns, forms of address (e.g. du/Sie), ambiguity and terminology. Never translate, repeat or comment on it.
 - If the text is already entirely in {{lang}}, return it unchanged.`;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Configured SillyTavern endpoints (chat completion sources)
+// ---------------------------------------------------------------------------------------------------------------------
+
+const SOURCE = chat_completion_sources;
+
+/** API key slot per chat completion source – mirrors SillyTavern's internal `apiSourceConfig`. */
+const SOURCE_KEYS = {
+    [SOURCE.OPENAI]: SECRET_KEYS.OPENAI,
+    [SOURCE.CLAUDE]: SECRET_KEYS.CLAUDE,
+    [SOURCE.OPENROUTER]: SECRET_KEYS.OPENROUTER,
+    [SOURCE.AI21]: SECRET_KEYS.AI21,
+    [SOURCE.MAKERSUITE]: SECRET_KEYS.MAKERSUITE,
+    [SOURCE.MISTRALAI]: SECRET_KEYS.MISTRALAI,
+    [SOURCE.CUSTOM]: SECRET_KEYS.CUSTOM,
+    [SOURCE.COHERE]: SECRET_KEYS.COHERE,
+    [SOURCE.PERPLEXITY]: SECRET_KEYS.PERPLEXITY,
+    [SOURCE.GROQ]: SECRET_KEYS.GROQ,
+    [SOURCE.ELECTRONHUB]: SECRET_KEYS.ELECTRONHUB,
+    [SOURCE.CHUTES]: SECRET_KEYS.CHUTES,
+    [SOURCE.NANOGPT]: SECRET_KEYS.NANOGPT,
+    [SOURCE.DEEPSEEK]: SECRET_KEYS.DEEPSEEK,
+    [SOURCE.AIMLAPI]: SECRET_KEYS.AIMLAPI,
+    [SOURCE.XAI]: SECRET_KEYS.XAI,
+    [SOURCE.POLLINATIONS]: SECRET_KEYS.POLLINATIONS,
+    [SOURCE.MOONSHOT]: SECRET_KEYS.MOONSHOT,
+    [SOURCE.FIREWORKS]: SECRET_KEYS.FIREWORKS,
+    [SOURCE.COMETAPI]: SECRET_KEYS.COMETAPI,
+    [SOURCE.AZURE_OPENAI]: SECRET_KEYS.AZURE_OPENAI,
+    [SOURCE.ZAI]: SECRET_KEYS.ZAI,
+    [SOURCE.SILICONFLOW]: SECRET_KEYS.SILICONFLOW,
+    [SOURCE.WORKERS_AI]: SECRET_KEYS.WORKERS_AI,
+    [SOURCE.MINIMAX]: SECRET_KEYS.MINIMAX,
+};
+
+/** Sources that work without an API key. */
+const KEYLESS_SOURCES = new Set([SOURCE.CUSTOM, SOURCE.POLLINATIONS]);
+
+/** Sources that need a special auth flow (service-account JSON) and are therefore not offered. */
+const UNSUPPORTED_SOURCES = new Set([SOURCE.VERTEXAI]);
+
+const SOURCE_LABELS = {
+    [SOURCE.OPENAI]: 'OpenAI',
+    [SOURCE.CLAUDE]: 'Anthropic Claude',
+    [SOURCE.OPENROUTER]: 'OpenRouter',
+    [SOURCE.AI21]: 'AI21',
+    [SOURCE.MAKERSUITE]: 'Google AI Studio',
+    [SOURCE.MISTRALAI]: 'Mistral AI',
+    [SOURCE.CUSTOM]: 'Custom (OpenAI-compatible)',
+    [SOURCE.COHERE]: 'Cohere',
+    [SOURCE.PERPLEXITY]: 'Perplexity',
+    [SOURCE.GROQ]: 'Groq',
+    [SOURCE.ELECTRONHUB]: 'ElectronHub',
+    [SOURCE.CHUTES]: 'Chutes',
+    [SOURCE.NANOGPT]: 'NanoGPT',
+    [SOURCE.DEEPSEEK]: 'DeepSeek',
+    [SOURCE.AIMLAPI]: 'AI/ML API',
+    [SOURCE.XAI]: 'xAI',
+    [SOURCE.POLLINATIONS]: 'Pollinations',
+    [SOURCE.MOONSHOT]: 'Moonshot',
+    [SOURCE.FIREWORKS]: 'Fireworks',
+    [SOURCE.COMETAPI]: 'CometAPI',
+    [SOURCE.AZURE_OPENAI]: 'Azure OpenAI',
+    [SOURCE.ZAI]: 'Z.AI',
+    [SOURCE.SILICONFLOW]: 'SiliconFlow',
+    [SOURCE.WORKERS_AI]: 'Cloudflare Workers AI',
+    [SOURCE.MINIMAX]: 'MiniMax',
+};
+
+/** Selectable sources in display order. */
+const SELECTABLE_SOURCES = Object.values(SOURCE).filter((s) => !UNSUPPORTED_SOURCES.has(s));
+
+/** Connection profiles of the Connection Manager extension that describe a chat completion source. */
+function getChatProfiles() {
+    const profiles = getContext()?.extensionSettings?.connectionManager?.profiles;
+    if (!Array.isArray(profiles)) {
+        return [];
+    }
+    return profiles.filter((p) => p && typeof p === 'object' && p.mode === 'cc' && typeof p.api === 'string' && p.api);
+}
+
+/**
+ * Resolves the endpoint configuration for the "configured source" backend.
+ * A selected connection profile is the source of truth; the manual fields are used otherwise.
+ * @returns {{profile: object|null, source: string, model: string, url: string, label: string}}
+ */
+function resolveSourceConfig() {
+    const profile = getChatProfiles().find((p) => p.id === settings.source_profile_id) ?? null;
+    const fromProfile = profile
+        ? { source: String(profile.api ?? ''), model: String(profile.model ?? ''), url: String(profile['api-url'] ?? '') }
+        : { source: '', model: '', url: '' };
+    const source = fromProfile.source || String(settings.source ?? '');
+    const model = fromProfile.model || String(settings.source_model ?? '');
+    const url = (fromProfile.url || String(settings.source_url ?? '')).trim().replace(/\/+$/, '');
+    const label = translate(SOURCE_LABELS[source] ?? source);
+    return { profile, source, model, url, label: `${label}${model ? ` · ${model}` : ''}` };
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // State
@@ -113,6 +216,9 @@ function targetLanguageFor(message) {
 function getModelLabel() {
     if (settings.backend === BACKEND.CUSTOM) {
         return settings.custom_model.trim() || 'custom';
+    }
+    if (settings.backend === BACKEND.SOURCE) {
+        return resolveSourceConfig().label;
     }
     return String(getContext().mainApi ?? 'SillyTavern');
 }
@@ -219,34 +325,17 @@ async function callSillyTavern(systemPrompt, userPrompt) {
     return result;
 }
 
-async function callCustomEndpoint(systemPrompt, userPrompt) {
-    const url = String(settings.custom_url || '').trim().replace(/\/+$/, '');
-    const model = String(settings.custom_model || '').trim();
-    if (!url) {
-        throw new Error(translate('Custom endpoint URL is not set'));
-    }
-    if (!model) {
-        throw new Error(translate('Custom endpoint model is not set'));
-    }
-    if (!secret_state[SECRET_KEYS.CUSTOM]) {
-        throw new Error(translate("No API key saved for 'Custom (OpenAI-compatible)' — use the key button"));
-    }
-
+/**
+ * Sends a chat completion request through SillyTavern's server, which attaches the API key
+ * stored for the given `chat_completion_source` and forwards it to the provider.
+ * @param {object} body Request body for `/api/backends/chat-completions/generate`
+ * @returns {Promise<string>} The assistant message content
+ */
+async function proxyChatCompletion(body) {
     const response = await fetch('/api/backends/chat-completions/generate', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({
-            chat_completion_source: 'custom',
-            custom_url: url,
-            model,
-            messages: [
-                { role: 'system', content: substituteParams(systemPrompt) },
-                { role: 'user', content: userPrompt },
-            ],
-            max_tokens: maxTokens(),
-            temperature: Number(settings.temperature) || 0.3,
-            stream: false,
-        }),
+        body: JSON.stringify({ ...body, stream: false }),
     });
 
     let data = null;
@@ -263,9 +352,74 @@ async function callCustomEndpoint(systemPrompt, userPrompt) {
 
     const text = data?.choices?.[0]?.message?.content;
     if (typeof text !== 'string' || !text.trim()) {
-        throw new Error(translate('Custom endpoint returned an empty response'));
+        throw new Error(translate('The endpoint returned an empty response'));
     }
     return text;
+}
+
+function proxyMessages(systemPrompt, userPrompt) {
+    return [
+        { role: 'system', content: substituteParams(systemPrompt) },
+        { role: 'user', content: userPrompt },
+    ];
+}
+
+async function callCustomEndpoint(systemPrompt, userPrompt) {
+    const url = String(settings.custom_url || '').trim().replace(/\/+$/, '');
+    const model = String(settings.custom_model || '').trim();
+    if (!url) {
+        throw new Error(translate('Custom endpoint URL is not set'));
+    }
+    if (!model) {
+        throw new Error(translate('Custom endpoint model is not set'));
+    }
+    if (!secret_state[SECRET_KEYS.CUSTOM]) {
+        throw new Error(translate("No API key saved for 'Custom (OpenAI-compatible)' — use the key button"));
+    }
+
+    return await proxyChatCompletion({
+        chat_completion_source: SOURCE.CUSTOM,
+        custom_url: url,
+        model,
+        messages: proxyMessages(systemPrompt, userPrompt),
+        max_tokens: maxTokens(),
+        temperature: Number(settings.temperature) || 0.3,
+    });
+}
+
+/** Uses one of the chat completion sources configured in SillyTavern (optionally taken from a connection profile). */
+async function callConfiguredSource(systemPrompt, userPrompt) {
+    const { source, model, url } = resolveSourceConfig();
+
+    if (!source) {
+        throw new Error(translate('No chat completion source selected'));
+    }
+    if (!model) {
+        throw new Error(translate('Model name is not set'));
+    }
+    if (UNSUPPORTED_SOURCES.has(source)) {
+        throw new Error(translate('This chat completion source is not supported for translations'));
+    }
+    if (source === SOURCE.CUSTOM && !url) {
+        throw new Error(translate('Custom endpoint URL is not set'));
+    }
+    const secretKey = SOURCE_KEYS[source];
+    if (secretKey && !KEYLESS_SOURCES.has(source) && !secret_state[secretKey]) {
+        throw new Error(translate('No API key saved in SillyTavern for this source — use the key button'));
+    }
+
+    const body = {
+        chat_completion_source: source,
+        model,
+        messages: proxyMessages(systemPrompt, userPrompt),
+        max_tokens: maxTokens(),
+        temperature: Number(settings.temperature) || 0.3,
+    };
+    if (source === SOURCE.CUSTOM) {
+        body.custom_url = url;
+    }
+
+    return await proxyChatCompletion(body);
 }
 
 /**
@@ -283,9 +437,18 @@ async function translateText(text, language, { messageId = null, speaker = 'char
     const systemPrompt = buildSystemPrompt(language, speaker);
     const userPrompt = buildUserPrompt(String(text), messageId);
 
-    const raw = settings.backend === BACKEND.CUSTOM
-        ? await callCustomEndpoint(systemPrompt, userPrompt)
-        : await callSillyTavern(systemPrompt, userPrompt);
+    let raw;
+    switch (settings.backend) {
+        case BACKEND.CUSTOM:
+            raw = await callCustomEndpoint(systemPrompt, userPrompt);
+            break;
+        case BACKEND.SOURCE:
+            raw = await callConfiguredSource(systemPrompt, userPrompt);
+            break;
+        default:
+            raw = await callSillyTavern(systemPrompt, userPrompt);
+            break;
+    }
 
     const result = cleanTranslation(raw, text);
     if (!result) {
@@ -965,10 +1128,120 @@ function onBelowHeaderClick() {
 
 function updateKeyButton() {
     $('#ai_translate_key_button').toggleClass('success', Boolean(secret_state[SECRET_KEYS.CUSTOM]));
+    updateSourceKeyUi();
+}
+
+// --- "Configured SillyTavern endpoint" (source / profile) UI ---
+
+function populateProfileSelect() {
+    const $select = $('#ai_translate_source_profile');
+    const current = String(settings.source_profile_id ?? '');
+    const profiles = getChatProfiles();
+    const options = [`<option value="" data-i18n="(manual – choose source and model below)">(manual – choose source and model below)</option>`];
+    for (const p of profiles) {
+        const label = `${p.name ?? p.id} — ${translate(SOURCE_LABELS[p.api] ?? p.api)}${p.model ? ` · ${p.model}` : ''}`;
+        options.push(`<option value="${String(p.id).replace(/"/g, '&quot;')}">${label.replace(/</g, '&lt;')}</option>`);
+    }
+    $select.html(options.join(''));
+    $select.val(current);
+    if (current && !profiles.some((p) => p.id === current)) {
+        // Profile was deleted – fall back to manual mode but keep the last known values.
+        settings.source_profile_id = '';
+        $select.val('');
+        saveSettingsDebounced();
+    }
+    $select.find('option[data-i18n]').each(function () {
+        $(this).text(translate($(this).attr('data-i18n')));
+    });
+    if (profiles.length === 0) {
+        $select.prop('disabled', true).attr('title', translate('No chat completion profiles found – create one in the Connection Manager'));
+    } else {
+        $select.prop('disabled', false).removeAttr('title');
+    }
+}
+
+function populateSourceSelect() {
+    const $select = $('#ai_translate_source');
+    const current = String(settings.source ?? '');
+    const options = ['<option value="">—</option>'];
+    for (const s of SELECTABLE_SOURCES) {
+        options.push(`<option value="${s}">${translate(SOURCE_LABELS[s] ?? s)}</option>`);
+    }
+    $select.html(options.join(''));
+    $select.val(SELECTABLE_SOURCES.includes(current) ? current : '');
+}
+
+/** Writes the effective source configuration into the manual inputs (profile values when a profile is selected). */
+function syncSourceInputs() {
+    const cfg = resolveSourceConfig();
+    const hasProfile = cfg.profile !== null;
+    $('#ai_translate_source').val(SELECTABLE_SOURCES.includes(cfg.source) ? cfg.source : '');
+    $('#ai_translate_source_model').val(cfg.model);
+    $('#ai_translate_source_url').val(cfg.url);
+    $('#ai_translate_source, #ai_translate_source_model, #ai_translate_source_url').prop('disabled', hasProfile)
+        .toggleClass('ai_translate_disabled', hasProfile);
+    $('#ai_translate_source_url_block').toggle(cfg.source === SOURCE.CUSTOM);
+    updateSourceKeyUi();
+}
+
+function updateSourceKeyUi() {
+    const $button = $('#ai_translate_source_key_button');
+    const $state = $('#ai_translate_source_key_state');
+    if (!$button.length) {
+        return;
+    }
+    const { source } = resolveSourceConfig();
+    const key = SOURCE_KEYS[source];
+    const keyless = KEYLESS_SOURCES.has(source);
+    $button.toggle(!!key).data('key', key || null).toggleClass('success', Boolean(key && secret_state[key]));
+    if (!source || !key) {
+        $state.text('');
+    } else if (keyless && !secret_state[key]) {
+        $state.text(translate('No API key required for this source'));
+    } else if (secret_state[key]) {
+        $state.text(translate('API key for this source: set'));
+    } else {
+        $state.text(translate('API key for this source: not set'));
+    }
+}
+
+/** Loads the model list of the selected source from the provider via SillyTavern's server. */
+async function fetchSourceModels() {
+    const { source, url } = resolveSourceConfig();
+    if (!source) {
+        toastr.warning(translate('No chat completion source selected'), 'AI Translate');
+        return;
+    }
+    const toast = toastr.info(translate('Loading model list…'), 'AI Translate', { timeOut: 0 });
+    try {
+        const body = { chat_completion_source: source };
+        if (source === SOURCE.CUSTOM) {
+            body.custom_url = url;
+        }
+        const response = await fetch('/api/backends/chat-completions/status', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(body),
+        });
+        const json = await response.json().catch(() => null);
+        const list = Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+        const ids = list.map((m) => String(m?.id ?? m?.name ?? '')).filter(Boolean);
+        if (!response.ok || json?.error || ids.length === 0) {
+            throw new Error(json?.error?.message || response.statusText || 'empty');
+        }
+        $('#ai_translate_source_models').html(ids.map((id) => `<option value="${id.replace(/"/g, '&quot;')}"></option>`).join(''));
+        toastr.clear(toast);
+        toastr.success(`${ids.length} ${translate('models')}`, translate(SOURCE_LABELS[source] ?? source));
+    } catch (error) {
+        console.warn(LOG_PREFIX, 'Could not load model list', error);
+        toastr.clear(toast);
+        toastr.warning(translate('Could not load the model list – enter the model name manually'), 'AI Translate');
+    }
 }
 
 function updateVisibility() {
     $('#ai_translate_custom_settings').toggle(settings.backend === BACKEND.CUSTOM);
+    $('#ai_translate_source_settings').toggle(settings.backend === BACKEND.SOURCE);
     $('#ai_translate_wand_buttons').toggle(settings.enabled);
     document.body.toggleAttribute('data-ai-translate-enabled', settings.enabled);
     updateKeyButton();
@@ -995,6 +1268,9 @@ function loadSettingsToUi() {
     $('#ai_translate_backend').val(settings.backend);
     $('#ai_translate_custom_url').val(settings.custom_url);
     $('#ai_translate_custom_model').val(settings.custom_model);
+    populateProfileSelect();
+    populateSourceSelect();
+    syncSourceInputs();
     $('#ai_translate_auto_mode').val(settings.auto_mode);
     $('#ai_translate_target_language').val(settings.target_language);
     $('#ai_translate_internal_language').val(settings.internal_language);
@@ -1019,8 +1295,44 @@ function wireSettingsUi() {
     $('#ai_translate_backend').on('change', function () {
         settings.backend = this.value;
         saveSettingsDebounced();
+        if (settings.backend === BACKEND.SOURCE) {
+            populateProfileSelect();
+        }
         updateVisibility();
     });
+    // --- configured SillyTavern endpoint ---
+    $('#ai_translate_source_profile')
+        .on('focus', () => {
+            // Profiles may have been created, edited or deleted in the Connection Manager meanwhile.
+            populateProfileSelect();
+            syncSourceInputs();
+        })
+        .on('change', function () {
+            settings.source_profile_id = this.value;
+            // Keep the profile's values as a fallback in case the profile gets deleted later.
+            const cfg = resolveSourceConfig();
+            settings.source = cfg.source;
+            settings.source_model = cfg.model;
+            settings.source_url = cfg.url;
+            saveSettingsDebounced();
+            syncSourceInputs();
+        });
+    $('#ai_translate_source').on('change', function () {
+        settings.source = this.value;
+        settings.source_profile_id = '';
+        saveSettingsDebounced();
+        populateProfileSelect();
+        syncSourceInputs();
+    });
+    $('#ai_translate_source_model').on('input', function () {
+        settings.source_model = this.value;
+        saveSettingsDebounced();
+    });
+    $('#ai_translate_source_url').on('input', function () {
+        settings.source_url = this.value;
+        saveSettingsDebounced();
+    });
+    $('#ai_translate_source_models_refresh').on('click', fetchSourceModels);
     $('#ai_translate_custom_url').on('input', function () {
         settings.custom_url = this.value;
         saveSettingsDebounced();
@@ -1084,7 +1396,7 @@ function wireSettingsUi() {
 
     for (const eventType of [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED]) {
         eventSource.on(eventType, (/** @type {string} */ key) => {
-            if (key === SECRET_KEYS.CUSTOM) {
+            if (key === SECRET_KEYS.CUSTOM || Object.values(SOURCE_KEYS).includes(key)) {
                 updateKeyButton();
             }
         });

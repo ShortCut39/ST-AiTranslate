@@ -6,11 +6,15 @@ Unlike Google/DeepL, the model sees the preceding chat lines, so it gets pronoun
 
 ## Features
 
-- **Two backends, switchable at any time**
+- **Three backends, switchable at any time**
   - *Current SillyTavern API* – uses the model you are already chatting with (zero configuration).
-  - *Custom OpenAI-compatible endpoint* – any OpenAI-style API (OpenAI, OpenRouter, Groq, a local
-    llama.cpp/LM Studio/Ollama, …) with its own model, e.g. a cheap, fast model just for translating.
-    Requests are proxied through the SillyTavern server, so no CORS issues and no key exposure needed.
+  - *Configured SillyTavern endpoint* – any **other** chat completion source you have set up in SillyTavern
+    (OpenAI, Claude, OpenRouter, NanoGPT, DeepSeek, a local `custom` endpoint, …), independent of the one used
+    for the roleplay. Pick a **connection profile** (from the Connection Manager) to fill source, model and URL,
+    or choose the source manually and load its model list. Requests go through the SillyTavern server, which
+    attaches the API key stored for that source – no key exposure, no CORS, the active connection stays untouched.
+  - *Custom OpenAI-compatible endpoint* – URL + model with the "Custom (OpenAI-compatible)" key
+    (OpenAI, OpenRouter, Groq, a local llama.cpp/LM Studio/Ollama, …), also proxied through the SillyTavern server.
 - **Both directions**
   - Character messages → *My language* (free text, e.g. `German, informal du-form`).
   - Your messages → *Chat language* before they are sent (you keep seeing your original text, the AI
@@ -61,7 +65,8 @@ Requires SillyTavern ≥ 1.13.
 
 | Setting | Meaning |
 |---|---|
-| Translation backend | Connected ST model or custom OpenAI-compatible endpoint |
+| Translation backend | Connected ST model, a configured SillyTavern endpoint (source/profile) or a custom OpenAI-compatible endpoint |
+| Connection profile / Chat Completion source / Model | Only for the configured-endpoint backend. A selected connection profile (Connection Manager, chat-completion profiles only) determines source, model and URL; otherwise pick a source and a model manually (the ⟳ button loads the model list from the provider). The key button opens SillyTavern's key manager for the selected source. Text-completion profiles (KoboldCpp, Ollama, Horde …), named reverse proxies and Vertex AI are not supported. |
 | Endpoint URL / Model name / API Key | Only for the custom backend. The key button opens SillyTavern's key manager for **Custom (OpenAI-compatible)** – the same key slot used by ST's "Custom" chat completion source. |
 | Auto-mode | Which messages are translated automatically as they arrive |
 | My language | Target language for character messages (free text, style hints allowed) |

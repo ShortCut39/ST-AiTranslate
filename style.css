@@ -69,6 +69,15 @@
     margin: 6px 0 10px 0;
 }
 
+/* Fields taken from a selected connection profile are read-only */
+.ai_translate_disabled {
+    opacity: 0.6;
+}
+
+#ai_translate_source_key_state {
+    margin: 0;
+}
+
 /* Hide the per-message button while the extension is disabled */
 body:not([data-ai-translate-enabled]) .mes_ai_translate {
     display: none;

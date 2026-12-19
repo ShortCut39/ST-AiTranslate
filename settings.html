@@ -14,6 +14,7 @@
             <select id="ai_translate_backend" class="text_pole">
                 <option value="st" data-i18n="Current SillyTavern API (connected model)">Current SillyTavern API (connected model)</option>
                 <option value="custom" data-i18n="Custom OpenAI-compatible endpoint">Custom OpenAI-compatible endpoint</option>
+                <option value="source" data-i18n="Configured SillyTavern endpoint (choose source or profile)">Configured SillyTavern endpoint (choose source or profile)</option>
             </select>
 
             <div id="ai_translate_custom_settings" class="ai_translate_custom_settings">
@@ -32,6 +33,33 @@
                     </div>
                 </div>
                 <small class="ai_translate_hint" data-i18n="Uses the 'Custom (OpenAI-compatible)' API key from the key manager. Requests are proxied through the SillyTavern server.">Uses the 'Custom (OpenAI-compatible)' API key from the key manager. Requests are proxied through the SillyTavern server.</small>
+            </div>
+
+            <div id="ai_translate_source_settings" class="ai_translate_custom_settings">
+                <label for="ai_translate_source_profile" data-i18n="Connection profile (optional – a selected profile determines source, model and URL)">Connection profile (optional – a selected profile determines source, model and URL)</label>
+                <select id="ai_translate_source_profile" class="text_pole"></select>
+                <label for="ai_translate_source" data-i18n="Chat Completion source">Chat Completion source</label>
+                <select id="ai_translate_source" class="text_pole"></select>
+                <div id="ai_translate_source_url_block">
+                    <label for="ai_translate_source_url" data-i18n="Endpoint URL">Endpoint URL</label>
+                    <input id="ai_translate_source_url" class="text_pole" type="text" placeholder="http://localhost:5001/v1">
+                </div>
+                <label for="ai_translate_source_model" data-i18n="Model name">Model name</label>
+                <div class="flex-container flexGap5 flexnowrap">
+                    <input id="ai_translate_source_model" class="text_pole flex1" type="text" list="ai_translate_source_models" placeholder="gpt-4o-mini">
+                    <datalist id="ai_translate_source_models"></datalist>
+                    <div id="ai_translate_source_models_refresh" class="menu_button menu_button_icon" data-i18n="[title]Fetch model list from the endpoint">
+                        <i class="fa-solid fa-rotate"></i>
+                    </div>
+                </div>
+                <div class="flex-container flexGap5 marginBot10 alignItemsCenter">
+                    <div id="ai_translate_source_key_button" class="menu_button menu_button_icon manage-api-keys">
+                        <i class="fa-solid fa-key"></i>
+                        <span data-i18n="API Key">API Key</span>
+                    </div>
+                    <small id="ai_translate_source_key_state" class="ai_translate_hint"></small>
+                </div>
+                <small class="ai_translate_hint" data-i18n="Uses the API key saved in SillyTavern for this source. Requests are proxied through the SillyTavern server – the active roleplay connection stays untouched.">Uses the API key saved in SillyTavern for this source. Requests are proxied through the SillyTavern server – the active roleplay connection stays untouched.</small>
             </div>
 
             <label for="ai_translate_auto_mode" data-i18n="Auto-mode">Auto-mode</label>
