@@ -57,6 +57,7 @@ const defaultSettings = Object.freeze({
     internal_language: 'English',
     auto_mode: AUTO_MODE.RESPONSES,
     display_mode: DISPLAY_MODE.BELOW,
+    show_outgoing: true,
     context_messages: 4,
     temperature: 0.3,
     max_tokens: 1024,
@@ -710,8 +711,9 @@ function renderBelowView(messageId) {
 
     const message = getContext().chat[messageId];
     const $box = $mes.find('.ai_translate_box');
-    const showable = message && !message.is_user && !message.is_system
+    const showable = message && !message.is_system
         && settings && settings.display_mode === DISPLAY_MODE.BELOW
+        && (!message.is_user || settings.show_outgoing)
         && isTranslationValid(message);
 
     if (!showable) {
@@ -728,8 +730,9 @@ function renderBelowView(messageId) {
 
     $view.removeClass('ai_translate_loading');
     $view.toggleClass('ai_translate_collapsed', collapsed.has(collapseKey(messageId)));
-    $view.find('.ai_translate_label').text(`AI · ${t.lang}${t.model ? ` · ${t.model}` : ''}`);
-    $view.find('.ai_translate_text').html(messageFormatting(t.text, message.name, false, false, messageId));
+    // "→" marks a translation that was sent to the AI (outgoing), "·" one shown for reading (incoming).
+    $view.find('.ai_translate_label').text(`AI ${message.is_user ? '→' : '·'} ${t.lang}${t.model ? ` · ${t.model}` : ''}`);
+    $view.find('.ai_translate_text').html(messageFormatting(t.text, message.name, false, message.is_user, messageId));
 }
 
 function showLoading(messageId) {
@@ -765,8 +768,10 @@ function renderTranslation(messageId) {
     }
 
     if (message.is_user) {
-        // Outgoing translations always use ST's native display_text (original shown, translation sent to the AI).
+        // Outgoing translations use ST's native display_text (original shown, translation sent to the AI);
+        // the "below" view optionally makes the sent translation visible.
         updateMessageBlock(messageId, message);
+        renderBelowView(messageId);
         return;
     }
 
@@ -1484,6 +1489,7 @@ function loadSettingsToUi() {
     $('#ai_translate_target_language').val(settings.target_language);
     $('#ai_translate_internal_language').val(settings.internal_language);
     $('#ai_translate_display_mode').val(settings.display_mode);
+    $('#ai_translate_show_outgoing').prop('checked', settings.show_outgoing);
     $('#ai_translate_context_messages').val(settings.context_messages);
     $('#ai_translate_context_messages_value').val(settings.context_messages);
     $('#ai_translate_temperature').val(settings.temperature);
@@ -1571,6 +1577,14 @@ function wireSettingsUi() {
         settings.display_mode = this.value;
         saveSettingsDebounced();
         await applyDisplayModeChange();
+    });
+    $('#ai_translate_show_outgoing').on('input', function () {
+        settings.show_outgoing = this.checked;
+        saveSettingsDebounced();
+        const chat = getContext().chat;
+        for (let i = 0; i < chat.length; i++) {
+            renderBelowView(i);
+        }
     });
     bindRange('#ai_translate_context_messages', '#ai_translate_context_messages_value', (value) => {
         settings.context_messages = value;

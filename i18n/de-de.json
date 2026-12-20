@@ -72,5 +72,6 @@
     "Custom (OpenAI-compatible)": "Eigener (OpenAI-kompatibler)",
     "static list": "statische Liste",
     "live from provider": "live vom Anbieter",
-    "For the live model list: install the server plugin \"ai-translate-models\" (see README)": "Für die Live-Modellliste: Server-Plugin „ai-translate-models“ installieren (siehe README)"
+    "For the live model list: install the server plugin \"ai-translate-models\" (see README)": "Für die Live-Modellliste: Server-Plugin „ai-translate-models“ installieren (siehe README)",
+    "Show the translation sent to the AI below my messages": "Die an die KI gesendete Übersetzung unter meinen Nachrichten anzeigen"
 }

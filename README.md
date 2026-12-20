@@ -17,8 +17,8 @@ Unlike Google/DeepL, the model sees the preceding chat lines, so it gets pronoun
     (OpenAI, OpenRouter, Groq, a local llama.cpp/LM Studio/Ollama, …), also proxied through the SillyTavern server.
 - **Both directions**
   - Character messages → *My language* (free text, e.g. `German, informal du-form`).
-  - Your messages → *Chat language* before they are sent (you keep seeing your original text, the AI
-    receives the translation).
+  - Your messages → *Chat language* before they are sent (the AI receives the translation; you keep seeing
+    your original text, optionally with the sent translation shown below it – "AI → English").
 - **Auto-mode** (none / responses / inputs / both) plus a per-message button (🤖) for manual
   translate ↔ remove. **Shift+click** forces a re-translation.
 - **Display modes** for character messages: *below the original* (collapsible, default) or
